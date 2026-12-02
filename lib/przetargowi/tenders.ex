@@ -751,11 +751,8 @@ defmodule Przetargowi.Tenders do
   # Document functions
 
   @doc """
-  Lists a tender's published documents without their file content.
-
-  `content` holds the downloaded file itself and can be many megabytes per
-  document. Pages that only show names and links must use this function;
-  `get_documents_by_tender_id/1` loads the files and is for filling them in.
+  Lists a tender's published documents with only the fields pages need to
+  show names and links.
   """
   def list_documents_by_tender_id(tender_id) do
     TenderDocument
@@ -771,18 +768,6 @@ defmodule Przetargowi.Tenders do
       url: d.url,
       published_date: d.published_date
     })
-    |> Repo.all()
-  end
-
-  @doc """
-  Gets all documents for a tender by tender_id.
-  """
-  def get_documents_by_tender_id(tender_id) do
-    TenderDocument
-    |> from(as: :document)
-    |> where([document: d], d.tender_id == ^tender_id)
-    |> where([document: d], d.state == "Published")
-    |> order_by([document: d], asc: d.published_date)
     |> Repo.all()
   end
 
@@ -859,136 +844,9 @@ defmodule Przetargowi.Tenders do
   end
 
   @doc """
-  Gets fillable documents that haven't been downloaded yet.
-  Only returns documents for tenders published within the last 30 days.
-  Used by the document download worker.
-  """
-  def get_documents_to_download(limit \\ 50) do
-    cutoff_date = DateTime.utc_now() |> DateTime.add(-30, :day)
-
-    TenderDocument
-    |> from(as: :doc)
-    |> join(:inner, [doc: d], tn in TenderNotice,
-      on: d.tender_id == tn.tender_id,
-      as: :tender_notice
-    )
-    |> where([doc: d], is_nil(d.content) and is_nil(d.download_error))
-    |> where([tender_notice: tn], tn.publication_date >= ^cutoff_date)
-    |> order_by([doc: d], asc: d.inserted_at)
-    |> limit(^limit)
-    |> Repo.all()
-  end
-
-  @doc """
-  Updates a document with downloaded content.
-  """
-  def update_document_content(document, content) when is_binary(content) do
-    document
-    |> TenderDocument.download_changeset(%{
-      content: content,
-      downloaded_at: DateTime.utc_now() |> DateTime.truncate(:second),
-      download_error: nil
-    })
-    |> Repo.update()
-  end
-
-  @doc """
-  Marks a document download as failed.
-  """
-  def mark_document_download_failed(document, error) do
-    error_string =
-      case error do
-        e when is_binary(e) -> e
-        e when is_atom(e) -> Atom.to_string(e)
-        e -> inspect(e)
-      end
-
-    document
-    |> TenderDocument.download_changeset(%{
-      download_error: error_string,
-      downloaded_at: nil
-    })
-    |> Repo.update()
-  end
-
-  @doc """
   Gets a document by object_id.
   """
   def get_document(object_id) do
     Repo.get(TenderDocument, object_id)
-  end
-
-  @doc """
-  Removes content from documents belonging to tenders older than the specified days.
-  Returns the number of documents cleaned up.
-
-  Nulls content in batches so a large backlog cannot exceed the query timeout
-  (a single `update_all` over tens of thousands of TOASTed rows times out).
-  """
-  def cleanup_old_document_content(days_old \\ 30, batch_size \\ 500) do
-    cutoff_date = DateTime.utc_now() |> DateTime.add(-days_old, :day)
-
-    cleanup_document_batches(cutoff_date, batch_size, 0)
-  end
-
-  defp cleanup_document_batches(cutoff_date, batch_size, acc) do
-    batch_ids =
-      TenderDocument
-      |> from(as: :doc)
-      |> join(:inner, [doc: d], tn in TenderNotice,
-        on: d.tender_id == tn.tender_id,
-        as: :tender_notice
-      )
-      |> where([doc: d], not is_nil(d.content))
-      |> where([tender_notice: tn], tn.publication_date < ^cutoff_date)
-      |> select([doc: d], d.object_id)
-      |> limit(^batch_size)
-
-    {count, _} =
-      from(d in TenderDocument, where: d.object_id in subquery(batch_ids))
-      |> Repo.update_all([set: [content: nil, downloaded_at: nil]], timeout: 60_000)
-
-    if count > 0 do
-      cleanup_document_batches(cutoff_date, batch_size, acc + count)
-    else
-      acc
-    end
-  end
-
-  @doc """
-  Resets download errors for all failed documents so they can be retried.
-  Returns the number of documents reset.
-  """
-  def reset_failed_document_downloads do
-    {count, _} =
-      TenderDocument
-      |> from(as: :doc)
-      |> where([doc: d], not is_nil(d.download_error))
-      |> Repo.update_all(set: [download_error: nil, downloaded_at: nil])
-
-    count
-  end
-
-  @doc """
-  Returns count of documents by status.
-  """
-  def document_download_stats do
-    total =
-      TenderDocument
-      |> Repo.aggregate(:count)
-
-    downloaded =
-      TenderDocument
-      |> where([d], not is_nil(d.content))
-      |> Repo.aggregate(:count)
-
-    failed =
-      TenderDocument
-      |> where([d], not is_nil(d.download_error))
-      |> Repo.aggregate(:count)
-
-    pending = total - downloaded - failed
-
-    %{total: total, downloaded: downloaded, failed: failed, pending: pending}
   end
 end

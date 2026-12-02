@@ -139,10 +139,6 @@ defmodule PrzetargowiWeb.Router do
     patch "/profil-firmy/:id", ProfileController, :update
     delete "/profil-firmy/:id", ProfileController, :delete
     post "/profil-firmy/:id/ustaw-domyslny", ProfileController, :set_primary
-
-    # Document filling
-    get "/przetargi/:slug/wypelnij", DocumentFillController, :show
-    post "/przetargi/:slug/wypelnij", DocumentFillController, :create
   end
 
   scope "/", PrzetargowiWeb do

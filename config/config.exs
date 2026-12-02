@@ -83,7 +83,7 @@ config :phoenix, :json_library, Jason
 # Configure Oban
 config :przetargowi, Oban,
   repo: Przetargowi.Repo,
-  queues: [default: 10, uzp_sync: 1, embeddings: 1, tenders: 1, documents: 1, alerts: 5],
+  queues: [default: 10, uzp_sync: 1, embeddings: 1, tenders: 1, alerts: 5],
   plugins: [
     Oban.Plugins.Pruner,
     # Returns jobs stuck in `executing` (e.g. killed by a deploy) to the queue.
@@ -94,18 +94,12 @@ config :przetargowi, Oban,
        {"0 6 * * *", Przetargowi.UZP.SyncWorker, args: %{mode: "full"}},
        # Fetch tenders daily at 7 AM
        {"0 7 * * *", Przetargowi.Workers.FetchTendersNotices, args: %{days: 60}},
-       # Download tender documents at 7:30 AM, 12:00 PM, and 6:00 PM
-       {"30 7 * * *", Przetargowi.Workers.DownloadTenderDocuments, args: %{batch_size: 100}},
-       {"0 12 * * *", Przetargowi.Workers.DownloadTenderDocuments, args: %{batch_size: 100}},
-       {"0 18 * * *", Przetargowi.Workers.DownloadTenderDocuments, args: %{batch_size: 100}},
        # Generate monthly reports on 1st of each month at 2 AM
        {"0 2 1 * *", Przetargowi.Workers.GenerateMonthlyReports, args: %{}},
        # Send alerts daily at 8 AM
        {"0 8 * * *", Przetargowi.Workers.SendAlerts, args: %{}},
        # Send watchlist deadline reminders daily at 8 AM
        {"0 8 * * *", Przetargowi.Workers.SendWatchlistReminders, args: %{}},
-       # Cleanup old document content daily at 3 AM (keeps URL, removes binary)
-       {"0 3 * * *", Przetargowi.Workers.CleanupOldDocuments, args: %{days_old: 30}},
        # Compute winner analyses daily at 8 PM (after tender data is fresh)
        {"0 20 * * *", Przetargowi.Workers.ComputeWinnerAnalyses, args: %{}}
      ]}
